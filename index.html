@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>For You 💌</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Caveat', cursive;
+            background: linear-gradient(135deg, #ffe6ea 0%, #fbcfe8 100%);
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+
+        /* Envelope 3D Logic */
+        .envelope-container {
+            perspective: 1000px;
+        }
+
+        .flap-wrapper {
+            transform-style: preserve-3d;
+            transform-origin: top center;
+            /* Transition z-index halfway through the flip so it goes behind */
+            transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1), z-index 0.1s 0.4s;
+            z-index: 50; /* Front initially */
+        }
+
+        .flap-wrapper.open {
+            transform: rotateX(180deg);
+            z-index: 5; /* Tuck behind everything else */
+        }
+
+        /* Letter Styling */
+        .letter {
+            transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: translateY(0);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            z-index: 20;
+        }
+
+        .letter.peek {
+            transform: translateY(-140px); /* Lifted high to clear the pocket */
+            cursor: pointer;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            z-index: 45; /* Above the front pocket */
+        }
+
+        .letter.full {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 90vw;
+            max-width: 500px;
+            height: 80vh;
+            max-height: 700px;
+            transform: translate(-50%, -50%) scale(1);
+            z-index: 100;
+            padding: 40px;
+            overflow-y: auto;
+            border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            display: block !important;
+        }
+
+        /* Photos - Lifted higher and spread wider to clear text */
+        .photo {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 110px;
+            height: 110px;
+            background: white;
+            padding: 6px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+            z-index: 40; 
+            opacity: 0;
+            transform: translate(-50%, -50%) scale(0);
+            transition: all 0.9s cubic-bezier(0.34, 1.56, 0.64, 1);
+            border-radius: 4px;
+        }
+
+        .photo img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        @media (min-width: 640px) {
+            .photo { width: 140px; height: 140px; }
+        }
+
+        /* Animation for falling hearts/petals */
+        .particle {
+            position: fixed;
+            top: -10vh;
+            font-size: 1.5rem;
+            pointer-events: none;
+            z-index: 60;
+            animation: fall linear forwards;
+        }
+
+        @keyframes fall {
+            0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(110vh) rotate(360deg); opacity: 0.2; }
+        }
+
+        .pulse-glow {
+            animation: pulse-glow 2s infinite;
+        }
+        
+        @keyframes pulse-glow {
+            0%, 100% { text-shadow: 0 0 10px rgba(244, 114, 182, 0.4); }
+            50% { text-shadow: 0 0 20px rgba(244, 114, 182, 0.8); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center relative">
+
+    <!-- Music Player Controls -->
+    <button id="music-btn" class="fixed bottom-6 right-6 z-50 bg-white/90 px-4 py-2 rounded-full shadow-lg text-pink-600 font-bold flex items-center gap-2 transition hover:scale-105">
+        <span id="music-icon">🎵</span> <span>Play Music</span>
+    </button>
+    
+    <!-- Audio source pointing to your local music folder -->
+    <audio id="bg-music" loop src="music/song.mp3"></audio>
+
+    <!-- Stage 1: The Yes/No Trap -->
+    <div id="question-overlay" class="fixed inset-0 z-[100] bg-pink-100/95 backdrop-blur-md flex flex-col items-center justify-center transition-opacity duration-700">
+        <div class="text-center">
+            <h1 class="text-5xl md:text-6xl text-pink-600 font-bold mb-8 px-4">Do you want to open it? 💌</h1>
+            <div class="flex items-center justify-center gap-6 mt-12 relative h-32">
+                <button id="btn-yes" class="absolute left-1/2 -translate-x-[120%] bg-white text-pink-500 border-2 border-pink-400 px-8 py-3 rounded-full text-3xl font-bold shadow-md transition-transform duration-200">
+                    Yes
+                </button>
+                <button id="btn-no" class="absolute left-1/2 translate-x-[20%] bg-pink-500 text-white px-8 py-3 rounded-full text-3xl font-bold shadow-lg transition-transform hover:scale-110">
+                    No
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- The Hint -->
+    <div id="hint-text" class="fixed top-24 w-full text-center z-40 opacity-0 transition-opacity duration-1000 pointer-events-none">
+        <p class="text-3xl text-pink-600 font-bold bg-white/60 inline-block px-6 py-2 rounded-full shadow-sm">
+            Good choice... now try opening it 👇
+        </p>
+    </div>
+
+    <!-- Envelope Wrapper -->
+    <div id="envelope-wrapper" class="envelope-container relative w-[320px] h-[220px] pointer-events-none mt-16">
+        
+        <!-- Back Plate -->
+        <div class="absolute inset-0 bg-[#f9a8d4] rounded-lg shadow-xl" style="z-index: 1;"></div>
+        
+        <!-- Photo Elements -->
+        <div id="photos-container">
+            <div class="photo" id="p1"><img src="picture/image1.jpg" onerror="this.src='https://via.placeholder.com/150?text=Photo+1'"></div>
+            <div class="photo" id="p2"><img src="picture/image2.jpg" onerror="this.src='https://via.placeholder.com/150?text=Photo+2'"></div>
+            <div class="photo" id="p3"><img src="picture/image3.jpg" onerror="this.src='https://via.placeholder.com/150?text=Photo+3'"></div>
+        </div>
+
+        <!-- The Letter -->
+        <div id="letter" class="letter absolute bottom-[10px] left-[15px] right-[15px] h-[190px] bg-[#fffafb] flex flex-col items-center justify-center rounded-md pointer-events-none overflow-hidden">
+            <div id="letter-peek" class="w-full h-full flex items-center justify-center bg-white absolute inset-0 z-20">
+                <h2 class="text-3xl md:text-4xl font-bold text-pink-500 pulse-glow text-center px-4">
+                    HII BABYYYY <br> 💗💗💗💗
+                </h2>
+            </div>
+            
+            <div id="letter-full" class="hidden w-full h-full flex-col bg-[#fffafb] absolute inset-0 z-10 p-6">
+                <button id="close-letter-btn" class="absolute top-4 right-4 text-pink-400 text-3xl font-bold">×</button>
+                <div class="text-gray-800 text-2xl md:text-3xl leading-relaxed whitespace-pre-wrap mt-6" id="letter-text-container"></div>
+            </div>
+        </div>
+
+        <!-- Front Pocket (Fixed z-index to stay above back) -->
+        <svg class="absolute inset-0 pointer-events-none" style="z-index: 30;" viewBox="0 0 320 220" preserveAspectRatio="none">
+            <polygon points="0,0 160,120 0,220" fill="#fbcfe8" />
+            <polygon points="320,0 160,120 320,220" fill="#fbcfe8" />
+            <polygon points="0,220 160,120 320,220" fill="#f472b6" />
+        </svg>
+
+        <!-- Top Flap (Triangle Piece) -->
+        <div id="flap" class="flap-wrapper absolute top-0 left-0 w-full h-[140px]">
+            <div class="absolute inset-0" style="backface-visibility: hidden;">
+                <svg viewBox="0 0 320 140" preserveAspectRatio="none" class="w-full h-full drop-shadow-md">
+                    <polygon points="0,0 160,140 320,0" fill="#ec4899" />
+                </svg>
+            </div>
+            <div class="absolute inset-0" style="backface-visibility: hidden; transform: rotateX(180deg);">
+                <svg viewBox="0 0 320 140" preserveAspectRatio="none" class="w-full h-full">
+                    <polygon points="0,0 160,140 320,0" fill="#fbcfe8" />
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const letterMessage = `My Dearest,
+
+I just wanted to take a moment to tell you how incredibly special you are to me. 
+
+Every single moment we share fills my heart with warmth. You are the absolute best part of my life.
+
+I love you more than words can express! ❤️
+
+Forever yours,
+[Your Name]`;
+
+        const yesBtn = document.getElementById('btn-yes');
+        const noBtn = document.getElementById('btn-no');
+        const overlay = document.getElementById('question-overlay');
+        const envelope = document.getElementById('envelope-wrapper');
+        const flap = document.getElementById('flap');
+        const letter = document.getElementById('letter');
+        const letterText = document.getElementById('letter-text-container');
+        const musicBtn = document.getElementById('music-btn');
+        const audio = document.getElementById('bg-music');
+
+        letterText.innerText = letterMessage;
+
+        // Yes Button Trick
+        let scale = 1;
+        yesBtn.onclick = () => {
+            scale += 0.3;
+            yesBtn.style.transform = `translate(-120%, -50%) scale(${scale})`;
+        };
+
+        // No Button Success
+        noBtn.onclick = () => {
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+                document.getElementById('hint-text').style.opacity = '1';
+                envelope.classList.remove('pointer-events-none');
+                envelope.style.cursor = 'pointer';
+                startHearts();
+            }, 700);
+        };
+
+        // Envelope Open
+        envelope.onclick = () => {
+            if(flap.classList.contains('open')) return;
+            
+            flap.classList.add('open');
+            document.getElementById('hint-text').style.opacity = '0';
+
+            // Photos fly HIGH and WIDE to not block text
+            setTimeout(() => {
+                document.getElementById('p1').style.transform = "translate(calc(-50% - 130px), calc(-50% - 240px)) rotate(-15deg) scale(1)";
+                document.getElementById('p1').style.opacity = "1";
+                
+                document.getElementById('p2').style.transform = "translate(-50%, calc(-50% - 310px)) rotate(5deg) scale(1)";
+                document.getElementById('p2').style.opacity = "1";
+                
+                document.getElementById('p3').style.transform = "translate(calc(-50% + 130px), calc(-50% - 240px)) rotate(15deg) scale(1)";
+                document.getElementById('p3').style.opacity = "1";
+            }, 400);
+
+            // Letter Peeks
+            setTimeout(() => {
+                letter.classList.add('peek');
+                letter.classList.remove('pointer-events-none');
+            }, 800);
+        };
+
+        // Letter Expand
+        letter.onclick = (e) => {
+            if(e.target.id === 'close-letter-btn') {
+                e.stopPropagation();
+                letter.classList.remove('full');
+                letter.classList.add('peek');
+                document.getElementById('letter-full').classList.add('hidden');
+                document.getElementById('letter-peek').classList.remove('hidden');
+                return;
+            }
+            if(letter.classList.contains('full')) return;
+            
+            letter.classList.remove('peek');
+            letter.classList.add('full');
+            document.getElementById('letter-peek').classList.add('hidden');
+            document.getElementById('letter-full').classList.remove('hidden');
+        };
+
+        // Music Logic
+        let playing = false;
+        musicBtn.onclick = () => {
+            if(!playing) {
+                audio.play();
+                musicBtn.querySelector('span:last-child').innerText = "Pause Music";
+            } else {
+                audio.pause();
+                musicBtn.querySelector('span:last-child').innerText = "Play Music";
+            }
+            playing = !playing;
+        };
+
+        function startHearts() {
+            const emojis = ['🌸', '💗', '💖', '✨'];
+            setInterval(() => {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                p.innerText = emojis[Math.floor(Math.random()*emojis.length)];
+                p.style.left = Math.random() * 100 + 'vw';
+                p.style.animationDuration = (Math.random() * 3 + 2) + 's';
+                document.body.appendChild(p);
+                setTimeout(() => p.remove(), 5000);
+            }, 300);
+        }
+    </script>
+</body>
+</html>
